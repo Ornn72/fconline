@@ -1,4 +1,5 @@
 # 按P继续 ， 按ESC停止
+# 模板配置用 JSON 风格：每个模板带 file（文件名）、name（中文说明）、enabled（开关）
 
 from pynput.keyboard import Listener, Key
 import pygetwindow as gw
@@ -13,20 +14,25 @@ import logging
 
 # ===== 配置 =====
 TITLE = "FC ONLINE"
-
 TEMPLATE_DIR = "templates"
-TPL_FILES = {
-    "zj1": os.path.join(TEMPLATE_DIR, "zj1.png"),
-    "zj2": os.path.join(TEMPLATE_DIR, "zj2.png"),
-    "zj3": os.path.join(TEMPLATE_DIR, "zj3.png"),
-    "zj4": os.path.join(TEMPLATE_DIR, "zj4.png"),
-}
+
+# ★★★ 模板配置（JSON 风格，改这里切换/加注释）★★★
+# 每个模板：
+#   file    : 图片文件名（放在 templates 目录下）
+#   name    : 中文说明，方便记忆这个模板是干嘛的
+#   enabled : True 启用 / False 禁用（禁用后不加载、不匹配，文件保留）
+TEMPLATES = [
+    {"key": "zj1", "file": "zj1.png", "name": "鼓",   "enabled": False},
+    {"key": "zj2", "file": "zj2.png", "name": "牛",   "enabled": False},
+    {"key": "zj3", "file": "zj3.png", "name": "趟",   "enabled": True},
+    {"key": "zj4", "file": "zj4.png", "name": "灯",   "enabled": True},
+]
 
 THRESHOLD = 0.92          # 匹配阈值
 CLICK_POINT = (1456, 914) # 点击坐标
 CLICK_INTERVAL = 0.5      # 点击间隔（秒）
 CLICK_POST_DELAY = 0.5    # 点击后等待画面刷新（秒）
-REQUIRED_HITS = 2         # 需要同时命中的模板数量
+REQUIRED_HITS = 2         # 需要同时命中的模板数量（在启用的模板里算）
 CONFIRM_TIMES = 2         # 连续多少次识别都满足才暂停（防误判）
 START_DELAY = 2.0         # 启动后等待秒数，留时间切到游戏窗口
 
@@ -52,17 +58,35 @@ except Exception:
     except Exception:
         pass
 
-# ===== 模板加载 =====
-def load_tpl(p):
-    if not os.path.exists(p):
-        log.error(f"模板不存在: {p}")
+# ===== 模板加载（只加载 enabled=True 的）=====
+def load_tpl(path):
+    if not os.path.exists(path):
+        log.error(f"模板不存在: {path}")
         exit()
-    return cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+    return cv2.imread(path, cv2.IMREAD_GRAYSCALE)
 
-tpls = {}
-for k, p in TPL_FILES.items():
-    tpls[k] = load_tpl(p)
-log.info("模板加载完成: " + ", ".join(f"{k}={v.shape}" for k, v in tpls.items()))
+tpls = {}          # key -> 图片矩阵
+tpl_names = {}     # key -> 中文名（日志用）
+
+for item in TEMPLATES:
+    key = item["key"]
+    name = item["name"]
+    enabled = item["enabled"]
+    path = os.path.join(TEMPLATE_DIR, item["file"])
+
+    if not enabled:
+        log.info(f"模板 {key}（{name}）已禁用，跳过加载")
+        continue
+
+    tpls[key] = load_tpl(path)
+    tpl_names[key] = name
+    log.info(f"模板 {key}（{name}）已加载: {tpls[key].shape}")
+
+if not tpls:
+    log.error("没有任何启用的模板，程序退出")
+    exit()
+
+log.info("启用的模板: " + ", ".join(f"{k}（{tpl_names[k]}）" for k in tpls))
 
 def find(gray, tpl):
     res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
@@ -103,7 +127,7 @@ def click(x, y):
     ctypes.windll.user32.mouse_event(0x0004, 0, 0, 0, 0)
     time.sleep(0.1)
 
-# ===== 判断是否满足停止条件 =====
+# ===== 判断是否满足停止条件（只在启用的模板里算）=====
 def check_hits():
     gray = snap_gray()
     if gray is None:
@@ -118,13 +142,11 @@ stop_flag = {"stop": False}
 
 def on_press(key):
     try:
-        # Esc：完全停止
         if key == Key.esc:
             stop_flag["stop"] = True
             log.info("[监听] 检测到 Esc，完全停止程序")
             return False
 
-        # P：暂停/继续
         if getattr(key, 'char', None) == 'p':
             if not continue_flag["go"]:
                 continue_flag["go"] = True
@@ -149,18 +171,13 @@ log.info(f"启动：每 {CLICK_INTERVAL}s 点击一次 {CLICK_POINT}，"
          f"连续 {CONFIRM_TIMES} 次命中任意 {REQUIRED_HITS} 张模板才暂停，按 P 继续，按 Esc 完全停止")
 
 while not stop_flag["stop"]:
-    # 若处于暂停状态，等待 P 键
     if not continue_flag["go"]:
         time.sleep(0.1)
         continue
 
-    # 点击一次
     click(CLICK_POINT[0], CLICK_POINT[1])
-
-    # 等待画面刷新
     time.sleep(CLICK_POST_DELAY)
 
-    # 连续确认
     confirmed = 0
     last_scores = {}
     last_hit_count = 0
@@ -172,16 +189,18 @@ while not stop_flag["stop"]:
             confirmed += 1
         else:
             break
-        time.sleep(0.2)  # 两次确认之间稍等
+        time.sleep(0.2)
 
     if confirmed >= CONFIRM_TIMES:
-        hit_desc = ", ".join(f"{k}={v:.3f}" for k, v in last_scores.items())
+        # 日志里用中文名显示，方便对照
+        hit_desc = ", ".join(
+            f"{k}（{tpl_names.get(k, k)}）={v:.3f}" for k, v in last_scores.items()
+        )
         log.info(f"连续 {CONFIRM_TIMES} 次命中 {last_hit_count} 张模板，暂停点击。分数: {hit_desc}")
         log.info("按 P 键继续……（按 Esc 完全停止）")
         continue_flag["go"] = False
         continue
 
-    # 未满足，等待剩余时间，保持整体节奏为 CLICK_INTERVAL
     waited = 0.0
     remaining = max(0.0, CLICK_INTERVAL - CLICK_POST_DELAY)
     while waited < remaining and not stop_flag["stop"]:
