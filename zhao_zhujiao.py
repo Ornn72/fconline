@@ -23,9 +23,10 @@ TEMPLATE_DIR = "templates"
 #   enabled : True 启用 / False 禁用（禁用后不加载、不匹配，文件保留）
 TEMPLATES = [
     {"key": "zj1", "file": "zj1.png", "name": "鼓",   "enabled": False},
-    {"key": "zj2", "file": "zj2.png", "name": "牛",   "enabled": False},
+    {"key": "zj2", "file": "zj2.png", "name": "牛",   "enabled": True},
     {"key": "zj3", "file": "zj3.png", "name": "趟",   "enabled": True},
-    {"key": "zj4", "file": "zj4.png", "name": "灯",   "enabled": True},
+    {"key": "zj4", "file": "zj4.png", "name": "灯",   "enabled": False},
+    {"key": "zj5", "file": "zj5.png", "name": "搓",   "enabled": False}, 
 ]
 
 THRESHOLD = 0.92          # 匹配阈值
