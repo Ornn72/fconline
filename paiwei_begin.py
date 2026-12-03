@@ -9,6 +9,10 @@ import os
 import ctypes
 import logging
 
+
+# ==================游戏里空格按键绑定长传按键
+
+
 # ===== 配置 =====
 TITLE = "FC ONLINE"
 TPL_ESC = "templates/esc.png"     # 结束画面锚点
